@@ -62,8 +62,8 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 基于的官方版本 | `v1.0.0-rc.51`（commit `c9c6da278`） |
-| 本仓库版本标签 | `v1.0.0-rc.51-invoice`（发票）、`v1.0.0-rc.51-ticket`（发票 + 工单） |
+| 基于的官方版本 | `v1.0.0-rc.52`（commit `04dfcbb71`） |
+| 本仓库版本标签 | `v1.0.0-rc.52-ticket`（当前，发票 + 工单）；历史：`v1.0.0-rc.51-invoice`、`v1.0.0-rc.51-ticket` |
 | 新增功能 | ① 开发票（个人/企业身份认证 + 人工开具增值税普通电子发票）② 工单（纯文字，用户与客服对话） |
 
 ### 功能一：开发票
@@ -101,7 +101,7 @@
 
 - 发票 PDF 存在本地目录：默认 `./invoices`（Docker 镜像工作目录为 `/data`，即 `/data/invoices`），可用环境变量 `INVOICE_DIR` 修改。多实例部署时需要指向所有节点共享的目录。
 - 工单自动关闭只在主节点运行（与官方其他定时任务一致）。
-- 构建方式与官方完全一致：`docker build -t new-api:v1.0.0-rc.51-ticket .`
+- 构建方式与官方完全一致：`docker build -t new-api:v1.0.0-rc.52-ticket .`
 
 ### 新增 / 修改的文件
 
@@ -138,7 +138,7 @@
 git remote add upstream https://github.com/QuantumNous/new-api.git   # 只需一次
 git fetch upstream --tags
 git checkout main
-git merge v1.0.0-rc.52   # 换成要合并的官方版本标签
+git merge v1.0.0-rc.53   # 换成要合并的官方版本标签
 ```
 
 冲突处理建议：
@@ -154,6 +154,12 @@ cd web && bun install && bun run typecheck && bun x vitest run src/features/invo
 ```
 
 `router` 测试会检查每个接口都声明了访问令牌权限，官方新增或改名的接口如果和这里的路由冲突，这里会报出来。
+
+### 合并记录
+
+| 日期 | 合并的官方版本 | 冲突 |
+| --- | --- | --- |
+| 2026-11-19 | `v1.0.0-rc.52`（50 个提交） | 仅 `common/log_text.zh-CN.json` 一处，两边都保留 |
 
 ### 验证情况
 
@@ -386,7 +392,7 @@ Open [http://localhost:5173](http://localhost:5173); the development server prox
 | `relay/` | Upstream adapters and request routing |
 | `service/`, `model/` | Business logic and persistence |
 | [relaykit/](./relaykit/README.md) | Independently buildable Go module for protocol DTOs and conversions |
-| [plugins/tasks/](./plugins/tasks/) | JavaScript task plugins; see [Task Plugin API v1](./docs/plugin-api/v1.md) for authoring and host boundaries |
+| [plugins/tasks/](./plugins/tasks/) | JavaScript task plugins; see [Task Plugin API v1](./pluginkit/v1.md) for authoring and host boundaries |
 | `web/` | Web console; see [frontend conventions](./web/AGENTS.md) |
 | [electron/](./electron/README.md) | Desktop wrapper and packaging |
 
