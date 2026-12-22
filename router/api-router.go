@@ -241,6 +241,8 @@ func SetApiRouter(router *gin.Engine) {
 		optionRoute.Use(middleware.RootAuth())
 		{
 			optionRoute.GET("/", controller.GetOptions)
+			optionRoute.GET("/tavily/usage", controller.GetTavilyUsage)
+			optionRoute.POST("/tavily/keys", middleware.CriticalRateLimit(), middleware.DisableCache(), controller.GetTavilyKeys)
 			optionRoute.GET("/request_policy", controller.GetRequestPolicy)
 			optionRoute.PATCH("/request_policy", controller.UpdateRequestPolicy)
 			optionRoute.PUT("/", controller.UpdateOption)

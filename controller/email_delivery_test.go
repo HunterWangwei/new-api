@@ -144,13 +144,16 @@ func TestSMTPAndLegacyConfigurationNeverUseResend(t *testing.T) {
 	}
 }
 
-func TestEmailOptionsNeverReturnResendCredentials(t *testing.T) {
-	configureEmailDelivery(t, map[string]string{"EmailProvider": "resend", "ResendApiKey": "private-email-credential", "ResendFrom": "sender@example.com"})
+func TestOptionsNeverReturnProviderCredentials(t *testing.T) {
+	const searchSecret = "private-search-credential"
+	configureEmailDelivery(t, map[string]string{"EmailProvider": "resend", "ResendApiKey": "private-email-credential", "ResendFrom": "sender@example.com", "WebSearchTavilyKey": searchSecret, "WebSearchBochaKey": searchSecret, "WebSearchBraveKey": searchSecret})
 	response := httptest.NewRecorder()
 	context, _ := gin.CreateTestContext(response)
 	context.Request = httptest.NewRequest(http.MethodGet, "/api/option/", nil)
 	GetOptions(context)
 	require.Equal(t, http.StatusOK, response.Code)
+	assert.NotContains(t, response.Body.String(), searchSecret)
+	assert.Contains(t, response.Body.String(), `"key":"WebSearchConfigured","value":"tavily,bocha,brave"`)
 	assert.NotContains(t, response.Body.String(), "private-email-credential")
 	assert.NotContains(t, response.Body.String(), "ResendApiKey")
 	assert.Contains(t, response.Body.String(), "ResendFrom")
@@ -546,4 +549,52 @@ func TestPasswordResetUsesStoredEmailAndSingleUseToken(t *testing.T) {
 	ctx.Request = httptest.NewRequest(http.MethodPost, "/api/user/reset", strings.NewReader(`{"email":"victim+tag@example.com","token":"expired-token-value"}`))
 	ResetPassword(ctx)
 	assert.Contains(t, resp.Body.String(), `"success":false`)
+}
+
+func TestTavilyUsageRedactsCredentials(t *testing.T) {
+	t.Setenv("TAVILY_COUNT_DIR", t.TempDir())
+	configureEmailDelivery(t, map[string]string{"WebSearchTavilyKey": "secret1,secret2\nsecret1 secret3"})
+	http.DefaultTransport = emailHTTPTransport(func(r *http.Request) (*http.Response, error) {
+		assert.Equal(t, "https://api.tavily.com/usage", r.URL.String())
+		status := 200
+		body := `{"key":{"usage":7,"limit":10},"account":{"plan_usage":25,"plan_limit":100,"name":"private-account"}}`
+		switch r.Header.Get("Authorization") {
+		case "Bearer secret2":
+			body = `{"key":{"usage":0,"limit":null},"account":{"plan_usage":0,"plan_limit":1000}}`
+		case "Bearer secret3":
+			status = 401
+			body = "secret3"
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	res := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(res)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/option/tavily/usage", nil)
+	GetTavilyUsage(c)
+	require.Equal(t, 200, res.Code)
+	assert.JSONEq(t, `{"success":true,"message":"","data":[{"index":1,"local_calls":0,"used":7,"remaining":3,"plan_used":25,"plan_limit":100,"plan_remaining":75},{"index":2,"local_calls":0,"used":0,"remaining":null,"plan_used":0,"plan_limit":1000,"plan_remaining":1000},{"index":3,"local_calls":0,"used":null,"remaining":null,"plan_used":null,"plan_limit":null,"plan_remaining":null}]}`, res.Body.String())
+	for _, tc := range []struct {
+		role    int
+		session string
+		status  int
+	}{
+		{common.RoleAdminUser, "session", 403}, {common.RoleRootUser, "", 403}, {common.RoleRootUser, "session", 200},
+	} {
+		res = httptest.NewRecorder()
+		c, _ = gin.CreateTestContext(res)
+		c.Request = httptest.NewRequest(http.MethodPost, "/api/option/tavily/keys", nil)
+		c.Set("id", 1)
+		c.Set("role", tc.role)
+		c.Set("session_id", tc.session)
+		c.Set("auth_version", int64(1))
+		c.Set("session_version", int64(1))
+		GetTavilyKeys(c)
+		require.Equal(t, tc.status, res.Code)
+		if tc.status == 200 {
+			assert.Contains(t, res.Body.String(), `"key":"secret1"`)
+			assert.Contains(t, res.Body.String(), `"plan_used":25`)
+		} else {
+			assert.NotContains(t, res.Body.String(), "secret")
+		}
+	}
 }

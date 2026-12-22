@@ -156,6 +156,10 @@ func relayResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, adaptor 
 			}
 		}
 	}
+	jsonData, searchErr := applyWebSearch(c, jsonData)
+	if searchErr != nil {
+		return nil, searchErr
+	}
 	if apiErr := requestplugin.Egress(c, info, jsonData); apiErr != nil {
 		return nil, apiErr
 	}

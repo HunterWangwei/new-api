@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { SystemBehaviorSection } from '../general/system-behavior-section'
 import { EmailSettingsSection } from '../integrations/email-settings-section'
 import { MonitoringSettingsSection } from '../integrations/monitoring-settings-section'
+import { SearchSettingsSection } from '../integrations/search-settings-section'
 import { WorkerSettingsSection } from '../integrations/worker-settings-section'
 import { LogSettingsSection } from '../maintenance/log-settings-section'
 import { PerformanceSection } from '../maintenance/performance-section'
@@ -80,6 +81,16 @@ const OPERATIONS_SECTIONS = [
           SMTPInsecureSkipVerify: settings.SMTPInsecureSkipVerify,
           SMTPForceAuthLogin: settings.SMTPForceAuthLogin,
         }}
+      />
+    ),
+  },
+  {
+    id: 'web-search',
+    titleKey: 'Web search',
+    build: (settings: OperationsSettings) => (
+      <SearchSettingsSection
+        order={settings.WebSearchProviders}
+        configured={settings.WebSearchConfigured}
       />
     ),
   },

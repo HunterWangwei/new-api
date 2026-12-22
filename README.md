@@ -62,9 +62,9 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 基于的官方版本 | `v1.0.0-rc.52`（commit `04dfcbb71`） |
-| 本仓库版本标签 | `v1.0.0-rc.52-ticket`（当前，发票 + 工单）；历史：`v1.0.0-rc.51-invoice`、`v1.0.0-rc.51-ticket` |
-| 新增功能 | ① 开发票（个人/企业身份认证 + 人工开具增值税普通电子发票）② 工单（纯文字，用户与客服对话） |
+| 基于的官方版本 | `v1.0.0-rc.53` 及后续提交，合并至 `712452ffe` |
+| 本仓库版本标签 | [v1.0.0-rc.53-online 发布说明](RELEASE_NOTES.md)；历史版本包括 `v1.0.0-rc.53-ticket`、`v1.0.0-rc.52-ticket`、`v1.0.0-rc.51-invoice`、`v1.0.0-rc.51-ticket` |
+| 新增功能 | 开发票、身份认证、工单、联网搜索 |
 
 ### 功能一：开发票
 
@@ -82,6 +82,31 @@
 3. **管理端**（侧边栏「管理 → 工单管理」）：按状态、分类筛选，待处理的排在最前；侧边栏角标显示待处理数量（每分钟刷新）。客服可以回复、关闭，或写**内部备注**（用户看不到，由服务端过滤）。客服回复后按用户自己的通知设置（邮件 / Webhook / Bark / Gotify）通知用户。回复、关闭写入审计日志。
 4. **自动关闭**：主节点每 10 分钟检查一次，客服回复后用户超过设定天数未回应的工单自动关闭。
 5. **设置**：「系统设置 → 控制台内容 → 工单」可配置分类（每行一个，最多 20 个）和自动关闭天数（0–90，0 为不自动关闭，默认 7）。默认分类为英文原文，界面按语言翻译；管理员自己填写的分类名原样显示。分类名改动不影响已提交的工单（工单保存分类名快照）。
+
+### 功能三：联网搜索
+
+网关可以先向搜索服务查询，再将网页标题、链接和摘要随用户消息发送给模型。适用于游乐场、`/v1/chat/completions` 和 `/v1/responses`，支持流式与非流式输出。搜索完成后才开始生成回答，引用由模型生成。
+
+1. 超级管理员进入「系统设置 → 运维 → 网络搜索」，按优先级选择 Tavily、Bocha（博查）或 Brave Search，填写对应密钥并保存。清空服务商选择即可关闭。启用后，匹配的请求会把最后一条用户消息中最后一个文本段的前 400 个字符用于提取关键词，可能发给多个服务商。请先确认数据处理和费用要求。
+2. 在渠道中同时添加普通模型和带 `-online` 的别名，关闭请求体透传。下例假设上游实际模型名为 `deepseek-v4.1-flash-official`。将以下内容填入「模型重定向」，并为别名配置可用分组和计费规则。
+
+   ```json
+   {
+     "deepseek-v4.1-flash-official-online": "deepseek-v4.1-flash-official"
+   }
+   ```
+
+3. 客户端使用别名即可触发搜索，无需额外参数。普通模型可按需声明 `tools: [{"type":"web_search"}]`，也支持 `deepseek_web_search` 和 `web_search_preview`。如需按模型区分，请清除原先强制注入搜索工具的渠道规则。使用旧测试版的用户应将模型列表、映射键、计费配置和客户端中的 `-search` 同步改为 `-online`。
+
+   ```sh
+   curl "$NEW_API_BASE_URL/v1/responses" \
+     -H "Authorization: Bearer $NEW_API_TOKEN" -H "Content-Type: application/json" \
+     -d '{"model":"deepseek-v4.1-flash-official-online","input":"搜索 PostgreSQL 官方网站","stream":true}'
+   ```
+
+**Tavily 密钥管理**：每行一个或以逗号分隔。填入后保存会替换整组，留空保留原值。已登录的超级管理员能在表格中直接看到完整密钥，请勿分享含密钥的截图。搜索按进程轮询，密钥请求失败时在超时预算内尝试下一把。没有合适结果时可切换到下一家搜索服务。
+
+**统计与时效**：本地调用次数按密钥分别记录，仅在获得有效结果时增加。查询余额、空结果、失败请求都不计数。积分来自 [Tavily 用量接口](https://docs.tavily.com/documentation/api-reference/endpoint/usage)，同一账户的多个密钥可能共享额度。账单与本地次数可能不同。今日新闻按北京时间筛选，来源日期可能是网页更新时间。
 
 ### 数据库
 
@@ -101,11 +126,14 @@
 
 - 发票 PDF 存在本地目录：默认 `./invoices`（Docker 镜像工作目录为 `/data`，即 `/data/invoices`），可用环境变量 `INVOICE_DIR` 修改。多实例部署时需要指向所有节点共享的目录。
 - 工单自动关闭只在主节点运行（与官方其他定时任务一致）。
-- 构建方式与官方完全一致：`docker build -t new-api:v1.0.0-rc.52-ticket .`
+- Tavily 计数默认写入工作目录下的 `tavily-counts/`。Docker 请持久挂载 `/data`，或用 `TAVILY_COUNT_DIR` 指定独立持久目录。各实例分别统计，请勿让多个进程同时写入同一目录。
+- 拉取镜像：`docker pull 43551096/new-api:v1.0.0-rc.53-online`。本地构建：`docker build -t new-api:v1.0.0-rc.53-online .`
 
 ### 新增 / 修改的文件
 
 **新增文件**（官方没有，合并时不会冲突）：
+
+- 联网搜索：`relay/web_search.go`、`relay/search_relevance.go`、`service/tavily.go`、`web/src/features/system-settings/integrations/search-settings-section.tsx`。
 
 - 发票：`model/invoice.go`、`model/invoice_verification.go`、`model/invoice_test.go`、`controller/invoice.go`、`service/invoice.go`、`web/src/features/invoices/`、`web/src/routes/_authenticated/invoices/`、`web/src/routes/_authenticated/invoice-management/`
 - 工单：`model/ticket.go`、`model/ticket_test.go`、`controller/ticket.go`、`service/ticket.go`、`setting/ticket_setting/`、`web/src/features/tickets/`、`web/src/features/system-settings/content/ticket-settings-section.tsx`、`web/src/routes/_authenticated/tickets/`、`web/src/routes/_authenticated/ticket-management/`
@@ -161,7 +189,7 @@ cd web && bun install && bun run typecheck && bun x vitest run src/features/invo
 | --- | --- | --- |
 | 2026-11-19 | `v1.0.0-rc.52`（50 个提交） | 仅 `common/log_text.zh-CN.json` 一处，两边都保留 |
 
-### 验证情况
+### 历史验证情况（发票与工单）
 
 - 已通过：gofmt、go vet；`model`（含发票和工单测试）、`router`、`i18n`、`service`、`setting` 包测试；前端类型检查、改动文件的 lint 与格式检查、相关 vitest、生产构建；本机 SQLite 启动、建表，并重复启动验证迁移幂等。
 - 未完成：MySQL 和 PostgreSQL 上的迁移尚未实测；Docker 镜像尚未在 Linux 上实际启动过。上线前请在测试环境验证。

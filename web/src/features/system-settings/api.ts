@@ -39,6 +39,25 @@ export async function getSystemOptions() {
   return res.data
 }
 
+type TavilyUsage = {
+  local_calls: number | null
+  key: string
+  plan_used: number | null
+  plan_limit: number | null
+  index: number
+  used: number | null
+  remaining: number | null
+  plan_remaining: number | null
+}
+
+export async function getTavilyUsage() {
+  const res = await api.post<{ success: boolean; data: TavilyUsage[] }>(
+    '/api/option/tavily/keys'
+  )
+  if (!res.data.success) throw new Error('Tavily usage unavailable')
+  return res.data.data
+}
+
 export async function updateSystemOption(request: UpdateOptionRequest) {
   const res = await api.put<UpdateOptionResponse>('/api/option/', request)
   return res.data

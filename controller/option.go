@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
@@ -86,7 +87,7 @@ func GetOptions(c *gin.Context) {
 	optionValues := make(map[string]string)
 	common.OptionMapRWMutex.Lock()
 	for k, v := range common.OptionMap {
-		if k == "theme.frontend" || k == "billing_setting.billing_mode" || k == "billing_setting.billing_expr" || k == "ResendKeyConfigured" {
+		if k == "theme.frontend" || k == "billing_setting.billing_mode" || k == "billing_setting.billing_expr" || k == "WebSearchConfigured" || k == "ResendKeyConfigured" {
 			continue
 		}
 		value := common.Interface2String(v)
@@ -110,6 +111,13 @@ func GetOptions(c *gin.Context) {
 	options = append(options, &model.Option{
 		Key: "ResendKeyConfigured", Value: strconv.FormatBool(strings.TrimSpace(common.OptionMap["ResendApiKey"]) != ""),
 	})
+	var configured []string
+	for _, name := range []string{"Tavily", "Bocha", "Brave"} {
+		if strings.TrimSpace(common.OptionMap["WebSearch"+name+"Key"]) != "" {
+			configured = append(configured, strings.ToLower(name))
+		}
+	}
+	options = append(options, &model.Option{Key: "WebSearchConfigured", Value: strings.Join(configured, ",")})
 	common.OptionMapRWMutex.Unlock()
 	// Display the same effective expressions used by pricing and settlement,
 	// including built-in defaults absent from persisted administrator options.
@@ -184,6 +192,34 @@ func writePasskeyDomainSettingsError(c *gin.Context, err error) {
 	common.ApiError(c, err)
 }
 
+func GetTavilyKeys(c *gin.Context) {
+	if _, ok := middleware.GetSessionAuthIdentity(c); !ok || c.GetInt("role") != common.RoleRootUser {
+		c.AbortWithStatus(http.StatusForbidden)
+		return
+	}
+	common.OptionMapRWMutex.RLock()
+	raw := common.OptionMap["WebSearchTavilyKey"]
+	common.OptionMapRWMutex.RUnlock()
+	keys := service.TavilyKeys(raw)
+	type row struct {
+		service.TavilyUsage
+		Key string `json:"key"`
+	}
+	rows := make([]row, len(keys))
+	for i, usage := range service.GetTavilyUsage(c.Request.Context(), keys) {
+		rows[i] = row{usage, keys[i]}
+	}
+	common.ApiSuccess(c, rows)
+}
+
+func GetTavilyUsage(c *gin.Context) {
+	common.OptionMapRWMutex.RLock()
+	raw := common.OptionMap["WebSearchTavilyKey"]
+	common.OptionMapRWMutex.RUnlock()
+	c.Header("Cache-Control", "no-store")
+	common.ApiSuccess(c, service.GetTavilyUsage(c.Request.Context(), service.TavilyKeys(raw)))
+}
+
 func UpdateOption(c *gin.Context) {
 	var option OptionUpdateRequest
 	err := common.DecodeJson(c.Request.Body, &option)
@@ -202,6 +238,13 @@ func UpdateOption(c *gin.Context) {
 		option.Value = fmt.Sprintf("%v", option.Value)
 	}
 	switch option.Key {
+	case "WebSearchTavilyKey":
+		keys := service.TavilyKeys(option.Value.(string))
+		if len(keys) == 0 && option.Value != "" {
+			common.ApiErrorT(c, "API key is required")
+			return
+		}
+		option.Value = strings.Join(keys, "\n")
 	case "QuotaForInviter", "QuotaForInvitee":
 		if isPositiveOptionValue(option.Value.(string)) && !operation_setting.IsPaymentComplianceConfirmed() {
 			common.ApiErrorT(c, "Payment, redemption, subscription, and invitation reward features are disabled. The administrator must confirm compliance terms before enabling them.")

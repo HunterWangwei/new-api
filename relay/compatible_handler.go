@@ -144,6 +144,11 @@ func TextHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types
 				return newAPIErrorFromParamOverride(err)
 			}
 		}
+		if info.RelayMode == relayconstant.RelayModeChatCompletions {
+			if jsonData, newAPIError = applyWebSearch(c, jsonData); newAPIError != nil {
+				return newAPIError
+			}
+		}
 		if newAPIError = requestplugin.Egress(c, info, jsonData); newAPIError != nil {
 			return newAPIError
 		}
